@@ -3122,7 +3122,10 @@ async function renderAbsenceControl(main){
   main.innerHTML = `
     <div class="topbar">
       <div><div class="tabtitle">حصر الطلاب المتغيبين</div><div class="tabsub">يظهر الطالب إذا كان غائبًا في آخر ٤ حصص مسجّلة للمجموعة دون انقطاع.</div></div>
-      <button class="btn btn-ghost" id="refreshAbsenceList">↻ تحديث القائمة</button>
+      <div class="row">
+          <button class="btn btn-ghost" id="refreshAbsenceList">↻ تحديث القائمة</button>
+          ${currentRole==='teacher' ? `<button class="btn btn-danger" id="deleteAllAbsent">🗑️ حذف الكل</button>` : ''}
+      </div>
     </div>
     <div class="card">
       <div class="row" style="justify-content:space-between; margin-bottom:12px;">
@@ -3206,6 +3209,37 @@ async function renderAbsenceControl(main){
   document.getElementById('absenceSearch').addEventListener('input', e=>{ absenceSearchQuery = e.target.value; loadRows(false); });
   await loadRows();
 }
+
+// ===== حذف كل المتغيبين =====
+document.addEventListener('click', async (e)=>{
+  const btn = e.target.closest('#deleteAllAbsent');
+  if(!btn || currentRole!=='teacher') return;
+  btn.disabled = true;
+  try{
+    const q = normSearch(absenceSearchQuery);
+    const rows = (await getAbsenceControlRows(absenceControlState.groupId))
+      .filter(r => !q || normSearch(r.student.name).includes(q));
+    if(!rows.length){ alert('مفيش طلاب للحذف.'); return; }
+
+    let names = rows.slice(0,15).map(r => `- ${r.student.name} (${r.group.name})`).join('\n');
+    if(rows.length > 15) names += `\n... و${rows.length - 15} كمان`;
+    if(!confirm(`هتحذف ${rows.length} طالب:\n${names}\n\nمتأكد؟`)) return;
+
+    const ids = new Set(rows.map(r => r.student.id));
+    const before = state.students;
+    state.students = before.filter(s => !ids.has(s.id));
+    if(!await sSet('students', state.students)){ state.students = before; return; }
+
+    for(const r of rows){
+      await sDelete(`photo:${r.student.id}`);
+      if(r.student.portalToken){
+        try{ await db.collection('portal_reports').doc(r.student.portalToken).delete(); }
+        catch(err){ console.error(err); }
+      }
+    }
+    renderMain();
+  } finally { btn.disabled = false; }
+});
 
 async function renderAttendanceSheet(main){
   if(state.groups.length===0){
